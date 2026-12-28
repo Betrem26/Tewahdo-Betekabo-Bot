@@ -22,11 +22,14 @@ const KB_CATEGORY   = Markup.keyboard([['📖 ለነገረ ሃይማኖት', '�
 const KB_THEOLOGY   = Markup.keyboard([['✍️ ጥያቄ ላክ', '🔙 ወደ ምድብ ምረጫ']]).resize();
 const KB_LITERATURE = Markup.keyboard([['✍️ ጥያቄ ላክ', '🔙 ወደ ምድብ ምረጫ']]).resize();
 const KB_OWNER      = Markup.keyboard([
-  ['/pending',   '/stats'],
-  ['/reps',      '/admins'],
-  ['/addrep',    '/addadmin'],
-  ['/broadcast', '/export'],
-  ['/cancel'],
+  ['/pending',       '/stats',           '/report'],
+  ['/reps',          '/admins'],
+  ['/addrep',        '/addadmin'],
+  ['/removerep',     '/removeadmin'],
+  ['/block',         '/unblock'],
+  ['/blocklist',     '/blocked_messages'],
+  ['/broadcast',     '/export'],
+  ['/reopen',        '/cancel'],
 ]).resize();
 
 // ── Static messages ──────────────────────────────────────────────────────────
@@ -64,19 +67,41 @@ const MSG_LITERATURE_WELCOME =
 const MSG_OWNER_WELCOME =
   '👑 እንኳን ወደ ተዋሕዶ በተዓቅቦ አስተዳዳሪ ፓናል በደህና መጡ !\n\n' +
   'ያሉት ትዕዛዞች፡\n' +
-  '  /pending      — ያልተመለሱ ጥያቄዎች\n' +
-  '  /stats        — ስታቲስቲክስ\n' +
-  '  /reps         — ተወካዮች ዝርዝር\n' +
-  '  /admins       — አስተዳዳሪዎች ዝርዝር\n' +
-  '  /addrep       — አዲስ ተወካይ ጨምር\n' +
-  '  /addadmin     — አዲስ አስተዳዳሪ ጨምር\n' +
-  '  /removerep    — ተወካይ አስወግድ\n' +
-  '  /removeadmin  — አስተዳዳሪ አስወግድ\n' +
-  '  /broadcast    — ለሁሉም ተጠቃሚዎች መልዕክት ላክ\n' +
-  '  /export       — ሁሉም ጥያቄዎች ፋይል ወደ ሰድ\n' +
-  '  /cancel       — እየተጻፈ ያለ መልስ ሰርዝ';
+  '  /pending          — ያልተመለሱ ጥያቄዎች\n' +
+  '  /stats            — ስታቲስቲክስ\n' +
+  '  /report           — ዝርዝር ሪፖርት\n' +
+  '  /reps             — ተወካዮች ዝርዝር\n' +
+  '  /admins           — አስተዳዳሪዎች ዝርዝር\n' +
+  '  /addrep           — አዲስ ተወካይ ጨምር\n' +
+  '  /addadmin         — አዲስ አስተዳዳሪ ጨምር\n' +
+  '  /removerep        — ተወካይ አስወግድ\n' +
+  '  /removeadmin      — አስተዳዳሪ አስወግድ\n' +
+  '  /broadcast        — ለሁሉም ተጠቃሚዎች መልዕክት ላክ\n' +
+  '  /export           — ሁሉም ጥያቄዎች ፋይል ወደ ሰድ\n' +
+  '  /reopen           — የተመለሰ ጥያቄ እንደገና ክፈት\n' +
+  '  /block            — ተጠቃሚ አግድ\n' +
+  '  /unblock          — ተጠቃሚ እገዳ አነስ\n' +
+  '  /blocklist        — የታገዱ ተጠቃሚዎች ዝርዝር\n' +
+  '  /blocked_messages  — የታገዱ ተጠቃሚዎች መልዕክቶች\n' +
+  '  /cancel           — እየተጻፈ ያለ መልስ ሰርዝ';
 
 // ── Utility ──────────────────────────────────────────────────────────────────
+function timeAgo(dateStr) {
+  if (!dateStr) return 'ያልታወቀ';
+  let parsed = Date.parse(String(dateStr).replace(' ', 'T') + 'Z');
+  if (isNaN(parsed)) parsed = Date.parse(dateStr);
+  if (isNaN(parsed)) return 'ያልታወቀ';
+  const diff   = Math.max(0, Date.now() - parsed);
+  const secs   = Math.floor(diff / 1000);
+  if (secs   < 60) return `ለ ${secs} ሰከንድ በፊት`;
+  const mins  = Math.floor(secs / 60);
+  if (mins  < 60) return `ለ ${mins} ደቂቃ በፊት`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `ለ ${hours} ሰዓት በፊት`;
+  const days  = Math.floor(hours / 24);
+  return `ለ ${days} ቀን በፊት`;
+}
+
 async function resolveOwnerChatId() {
   if (OWNER_CHAT_ID) return OWNER_CHAT_ID;
   if (OWNER_USERNAME) {
@@ -157,39 +182,141 @@ bot.command('pending', async (ctx) => {
   }
 
   if (!rows.length) return ctx.reply('📭 በወቅቱ ምንም ያልተመለሰ ጥያቄ የለም።');
-  await ctx.reply(`📋 ያልተመለሱ ጥያቄዎች: ${rows.length}`);
+  await ctx.reply(`⏳ ያልተመለሱ ጥያቄዎች — ${rows.length}`);
   for (const q of rows) {
-    const user    = q.username ? `@${q.username}` : (q.first_name || `ID:${q.user_id}`);
-    const catIcon = q.category === 'literature' ? '📚' : '📖';
-    const msgText = `${catIcon} [#${q.id}] ${user}\n📅 ${q.created_at}\n💬 ${q.question_text}`;
-    const buttons = q.category === 'literature'
-      ? [[
-          Markup.button.callback('✅ በቦት መልስ',      `reply_bot_${q.id}`),
-          Markup.button.callback('🗓️ ማክሰኞ ይመለሳል', `answered_tuesday_${q.id}`),
-        ]]
-      : [[
-          Markup.button.callback('✅ በቦት መልስ',     `reply_bot_${q.id}`),
-          Markup.button.callback('📢 በጉባኤ ይመለሳል', `answered_assembly_${q.id}`),
-          Markup.button.callback('🗓️ እሑድ ይመለሳል',  `answered_sunday_${q.id}`),
-        ]];
+    const user = q.username ? `@${q.username}` : (q.first_name || 'ያልታወቀ');
+    const msgText =
+      `⏳ #${q.id} | 👤 ${user}\n` +
+      `💬 ${q.question_text}\n` +
+      `🕐 ${timeAgo(q.created_at)}`;
+    const buttons = [[Markup.button.callback(`↩ መልስ #${q.id}`, `owner_reply_${q.id}`)]];
+    if (q.category === 'literature') {
+      buttons.push([
+        Markup.button.callback('✅ በቦት መልስ',      `reply_bot_${q.id}`),
+        Markup.button.callback('🗓️ ማክሰኞ ይመለሳል', `answered_tuesday_${q.id}`),
+      ]);
+    } else {
+      buttons.push([
+        Markup.button.callback('✅ በቦት መልስ',     `reply_bot_${q.id}`),
+        Markup.button.callback('📢 በጉባኤ ይመለሳል', `answered_assembly_${q.id}`),
+        Markup.button.callback('🗓️ እሑድ ይመለሳል',  `answered_sunday_${q.id}`),
+      ]);
+    }
     await ctx.reply(msgText, Markup.inlineKeyboard(buttons));
   }
 });
 
-// ── /stats ────────────────────────────────────────────────────────────────────
-bot.command('stats', async (ctx) => {
-  if (!isOwner(ctx) && !await isAdminUser(ctx, storage.db)) return ctx.reply('⛔ ፈቃድ የለዎትም።');
-
-  const s = await storage.getStats();
-  return ctx.reply(
-    '📊 አጠቃላይ ስታቲስቲክስ\n\n' +
+// ── Stats formatting ─────────────────────────────────────────────────────────
+function formatStats(s) {
+  return '📊 አጠቃላይ ስታቲስቲክስ\n\n' +
     `📨 ጠቅላላ ጥያቄዎች:   ${s.total}\n` +
     `⏳ ያልተመለሱ:        ${s.pending}\n` +
     `✅ በቦት የተመለሱ:     ${s.answered_bot}\n` +
     `📢 በጉባኤ የተመለሱ:   ${s.answered_assembly}\n` +
     `🗓️ እሑድ የተመለሱ:    ${s.answered_sunday}\n` +
-    `🗓️ ማክሰኞ የተመለሱ:   ${s.answered_tuesday}`
-  );
+    `🗓️ ማክሰኞ የተመለሱ:   ${s.answered_tuesday}`;
+}
+
+// ── /stats ────────────────────────────────────────────────────────────────────
+bot.command('stats', async (ctx) => {
+  if (!isOwner(ctx) && !await isAdminUser(ctx, storage.db)) return ctx.reply('⛔ ፈቃድ የለዎትም።');
+
+  const s = await storage.getDetailedStats();
+  return ctx.reply(formatStats(s));
+});
+
+// ── /report ──────────────────────────────────────────────────────────────────
+bot.command('report', async (ctx) => {
+  if (!isOwner(ctx)) return ctx.reply('⛔ ፈቃድ የለዎትም።');
+
+  const s = await storage.getDetailedStats();
+  const answeredTotal = s.answered_bot + s.answered_assembly + s.answered_sunday + s.answered_tuesday;
+  const pct = s.total > 0 ? Math.round((answeredTotal / s.total) * 100) : 0;
+  let msg = formatStats(s) + `\n\n📈 የመልስ መጠን: ${pct}%`;
+
+  const lastAnswered = s.lastAnswered || [];
+  if (lastAnswered.length) {
+    msg += '\n\n🕓 የመጨረሻዎቹ 5 የተመለሱ ጥያቄዎች:\n';
+    for (const q of lastAnswered) {
+      const user = q.username ? `@${q.username}` : (q.first_name || 'ያልታወቀ');
+      const preview = (q.question_text || '').replace(/\n/g, ' ').slice(0, 60);
+      msg += `  #${q.id} | 👤 ${user} | 💬 ${preview} | 🕐 ${timeAgo(q.answered_at || q.created_at)}\n`;
+    }
+  }
+  return ctx.reply(msg.trim());
+});
+
+// ── /reopen ──────────────────────────────────────────────────────────────────
+bot.command('reopen', async (ctx) => {
+  if (!isOwner(ctx)) return ctx.reply('⛔ ፈቃድ የለዎትም።');
+  const arg = (ctx.message.text || '').replace(/^\/reopen\s*/, '').trim();
+  const questionId = Number(arg);
+  if (!arg || isNaN(questionId)) return ctx.reply('⚠️ አጠቃቀም: /reopen <id>');
+  const question = await storage.getQuestionById(questionId);
+  if (!question) return ctx.reply(`⚠️ ጥያቄ #${questionId} አልተገኘም።`);
+  if (question.status === 'pending') return ctx.reply(`ℹ️ ጥያቄ #${questionId} አስቀድሞ ያልተመለሰ ሁኔታ ላይ ነው።`);
+  await storage.reopenQuestion(questionId);
+  return ctx.reply(`🔄 ጥያቄ #${questionId} እንደገና ተከፍቷል።`);
+});
+
+// ── /block ───────────────────────────────────────────────────────────────────
+bot.command('block', async (ctx) => {
+  if (!isOwner(ctx)) return ctx.reply('⛔ ፈቃድ የለዎትም።');
+  const arg = (ctx.message.text || '').replace(/^\/block\s*/, '').trim();
+  const parts = arg.split(/\s+/);
+  const userId = Number(parts[0]);
+  if (!parts[0] || isNaN(userId)) return ctx.reply('⚠️ አጠቃቀም: /block <user_id> [ምክንያት]');
+  const reason = parts.slice(1).join(' ') || null;
+  await storage.blockUser({ userId, username: null, reason });
+  return ctx.reply(`🚫 ተጠቃሚ ${userId} ታግዷል።`);
+});
+
+// ── /unblock ─────────────────────────────────────────────────────────────────
+bot.command('unblock', async (ctx) => {
+  if (!isOwner(ctx)) return ctx.reply('⛔ ፈቃድ የለዎትም።');
+  const arg = (ctx.message.text || '').replace(/^\/unblock\s*/, '').trim();
+  const userId = Number(arg);
+  if (!arg || isNaN(userId)) return ctx.reply('⚠️ አጠቃቀም: /unblock <user_id>');
+  const changes = await storage.unblockUser(userId);
+  if (changes === 0) return ctx.reply(`⚠️ ተጠቃሚ ${userId} በእገያ ዝርዝር ውስጥ አልተገኘም።`);
+  return ctx.reply(`✅ ተጠቃሚ ${userId} እገዳው ተነስቷል።`);
+});
+
+// ── /blocklist ───────────────────────────────────────────────────────────────
+bot.command('blocklist', async (ctx) => {
+  if (!isOwner(ctx)) return ctx.reply('⛔ ፈቃድ የለዎትም።');
+  const rows = await storage.getBlockedUsers();
+  if (!rows.length) return ctx.reply('📭 ምንም የታገደ ተጠቃሚ የለም።');
+  let msg = `🚫 የታገዱ ተጠቃሚዎች ዝርዝር፡ ${rows.length}\n\n`;
+  rows.forEach((b, i) => {
+    const user = b.username ? `@${b.username}` : `ID:${b.user_id}`;
+    msg += `${i + 1}. 🆔 ${b.user_id} | 👤 ${user}\n`;
+    msg += `   📅 ${b.blocked_at} (${timeAgo(b.blocked_at)})\n`;
+    if (b.reason) msg += `   📝 ${b.reason}\n`;
+    msg += '\n';
+  });
+  return ctx.reply(msg.trim());
+});
+
+// ── /blocked_messages ────────────────────────────────────────────────────────
+bot.command('blocked_messages', async (ctx) => {
+  if (!isOwner(ctx)) return ctx.reply('⛔ ፈቃድ የለዎትም።');
+  const rows = await storage.getBlockedMessages();
+  if (!rows.length) return ctx.reply('📭 ምንም የታገደ መልዕክት የለም።');
+  let msg = `🚫 የታገዱ ተጠቃሚዎች መልዕክቶች፡ ${rows.length}\n\n`;
+  rows.forEach((m, i) => {
+    const user = m.username ? `@${m.username}` : (m.first_name || `ID:${m.user_id}`);
+    const preview = (m.message_text || '').replace(/\n/g, ' ').slice(0, 60);
+    const reason = m.reason ? ` | 📝 ${m.reason}` : '';
+    msg += `${i + 1}. 🆔 ${m.user_id} | 👤 ${user}\n`;
+    msg += `   💬 ${preview}\n`;
+    msg += `   🕐 ${timeAgo(m.created_at)}${reason}\n\n`;
+  });
+  // Telegram caps messages at 4096 chars — send in chunks
+  const body = msg.trim();
+  for (let i = 0; i < body.length; i += 3500) {
+    await ctx.reply(body.slice(i, i + 3500));
+  }
 });
 
 // ── /broadcast ────────────────────────────────────────────────────────────────
@@ -258,7 +385,7 @@ bot.command('reply', async (ctx) => {
   if (!isOwner(ctx) && !await isAdminUser(ctx, storage.db) && !await isRepForRole(ctx, question.category, storage.db)) {
     return ctx.reply('⛔ ፈቃድ የለዎትም።');
   }
-  if (question.status !== 'pending') return ctx.reply(`ℹ️ ጥያቄ #${questionId} አስቀድሞ ተመልሷል።`);
+  if (question.status !== 'pending' && !isOwner(ctx)) return ctx.reply(`ℹ️ ጥያቄ #${questionId} አስቀድሞ ተመልሷል።`);
   ownerReplyState.set(ctx.chat.id, { questionId });
   return ctx.reply('✍️ ለጥያቄ #' + questionId + ' መልስዎን ይጻፉ። ለመሰረዝ /cancel ይጠቀሙ።');
 });
@@ -408,16 +535,37 @@ bot.help(async (ctx) => {
 // ── Text handler ──────────────────────────────────────────────────────────────
 bot.on('text', async (ctx) => {
   const text = (ctx.message.text || '').trim();
-  if (!text || text.startsWith('/')) return;
 
-  // Owner/admin in reply-state
-  if (isOwner(ctx) && ownerReplyState.has(ctx.chat.id)) {
+  // Blocklist — silently log and ignore blocked users
+  if (await storage.isBlockedUser(ctx.from.id)) {
+    try {
+      await storage.recordBlockedMessage({
+        userId: ctx.from.id,
+        username: ctx.from.username,
+        firstName: ctx.from.first_name,
+        lastName: ctx.from.last_name,
+        messageText: ctx.message.text || '',
+        messageType: 'text',
+      });
+    } catch (e) {
+      console.error('Failed to record blocked message:', e.message);
+    }
+    return;
+  }
+
+  // Owner/admin/rep in reply-state — checked before all other logic
+  if (ownerReplyState.has(ctx.chat.id)) {
     const { questionId } = ownerReplyState.get(ctx.chat.id);
     const question = await storage.getQuestionById(questionId);
     if (!question) {
       ownerReplyState.delete(ctx.chat.id);
       return ctx.reply('⚠️ ጥያቄው አልተገኘም።');
     }
+    if (!isOwner(ctx) && !await isAdminForRole(ctx, question.category, storage.db)) {
+      ownerReplyState.delete(ctx.chat.id);
+      return ctx.reply('⛔ ፈቃድ የለዎትም።');
+    }
+    if (!text) return ctx.reply('⚠️ መልስ ባዶ ሊሆን አይችልም።');
     try {
       await ctx.telegram.sendMessage(question.user_chat_id, '📩 ከተዋሕዶ በተዓቅቦ ተጠሪ የተላከ መልስ፡\n\n' + text);
       await storage.updateQuestionStatusById({ questionId: question.id, status: 'answered_bot' });
@@ -428,6 +576,8 @@ bot.on('text', async (ctx) => {
       return ctx.reply('⚠️ መልሱን መላክ አልተቻለም።');
     }
   }
+
+  if (!text || text.startsWith('/')) return;
 
   // Handle addAdminState
   if (isOwner(ctx) && addAdminState.has(ctx.chat.id)) {
@@ -456,6 +606,30 @@ bot.on('text', async (ctx) => {
 
   // Owner free text — ignore
   if (isOwner(ctx)) return;
+
+  // Spam detection — no Ethiopic and no Latin letters from a user with no active state
+  const hasActiveState =
+    ownerReplyState.has(ctx.chat.id) ||
+    addRepState.has(ctx.chat.id) ||
+    addAdminState.has(ctx.chat.id) ||
+    userCategory.has(ctx.chat.id);
+  if (!hasActiveState && !/[\u1200-\u137F]/.test(text) && !/[a-zA-Z]/.test(text)) {
+    const spamOwnerChatId = await resolveOwnerChatId();
+    if (spamOwnerChatId) {
+      try {
+        await ctx.telegram.sendMessage(
+          spamOwnerChatId,
+          '⚠️ Spam ተጠርጣሪ መልዕክት\n\n' +
+          `ከ: ID ${ctx.from.id}\n` +
+          `Username: @${ctx.from.username || 'የለም'}\n\n` +
+          `/block ${ctx.from.id} ለማገድ ይጠቀሙ`
+        );
+      } catch (e) {
+        console.error('Failed to notify owner about spam:', e.message);
+      }
+    }
+    return;
+  }
 
   // User navigation
   if (text === '🔙 ወደ ምድብ ምረጫ') {
@@ -599,13 +773,25 @@ bot.catch((err, ctx) => {
 });
 
 // ── Inline action handlers ────────────────────────────────────────────────────
+bot.action(/^owner_reply_(\d+)$/, async (ctx) => {
+  try { await ctx.answerCbQuery(); } catch (_) {}
+  const questionId = Number(ctx.match[1]);
+  const question = await storage.getQuestionById(questionId);
+  if (!question) return ctx.reply('⚠️ ጥያቄው አልተገኘም።');
+  if (!isOwner(ctx) && !await isAdminForRole(ctx, question.category, storage.db)) return;
+  if (question.status !== 'pending' && !isOwner(ctx)) return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
+  ownerReplyState.set(ctx.chat.id, { questionId: question.id });
+  try { await ctx.editMessageReplyMarkup({ inline_keyboard: [] }); } catch (_) {}
+  return ctx.reply(`✍️ ለ #${question.id} መልስዎን ይጻፉ። ❌ ለመሰረዝ /cancel ይጻፉ።`);
+});
+
 bot.action(/^reply_bot_(\d+)$/, async (ctx) => {
   try { await ctx.answerCbQuery(); } catch (_) {}
   const questionId = Number(ctx.match[1]);
   const question = await storage.getQuestionById(questionId);
   if (!question) return ctx.reply('⚠️ ጥያቄው አልተገኘም።');
   if (!isOwner(ctx) && !await isAdminForRole(ctx, question.category, storage.db)) return;
-  if (question.status !== 'pending') return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
+  if (question.status !== 'pending' && !isOwner(ctx)) return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
   ownerReplyState.set(ctx.chat.id, { questionId: question.id });
   try { await ctx.editMessageReplyMarkup({ inline_keyboard: [] }); } catch (_) {}
   return ctx.reply('✍️ መልስዎን ይጻፉ። ለተጠቃሚው ይላካል። ለመሰረዝ /cancel ይጠቀሙ።');
@@ -616,7 +802,7 @@ bot.action(/^answered_assembly_(\d+)$/, async (ctx) => {
   const question = await storage.getQuestionById(Number(ctx.match[1]));
   if (!question) return ctx.reply('⚠️ ጥያቄው አልተገኘም።');
   if (!isOwner(ctx) && !await isAdminForRole(ctx, question.category, storage.db)) return;
-  if (question.status !== 'pending') return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
+  if (question.status !== 'pending' && !isOwner(ctx)) return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
   await storage.updateQuestionStatusById({ questionId: question.id, status: 'answered_assembly' });
   try {
     await ctx.editMessageReplyMarkup({ inline_keyboard: [] });
@@ -635,7 +821,7 @@ bot.action(/^answered_sunday_(\d+)$/, async (ctx) => {
   const question = await storage.getQuestionById(Number(ctx.match[1]));
   if (!question) return ctx.reply('⚠️ ጥያቄው አልተገኘም።');
   if (!isOwner(ctx) && !await isAdminForRole(ctx, question.category, storage.db)) return;
-  if (question.status !== 'pending') return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
+  if (question.status !== 'pending' && !isOwner(ctx)) return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
   await storage.updateQuestionStatusById({ questionId: question.id, status: 'answered_sunday' });
   try {
     await ctx.editMessageReplyMarkup({ inline_keyboard: [] });
@@ -654,7 +840,7 @@ bot.action(/^answered_tuesday_(\d+)$/, async (ctx) => {
   const question = await storage.getQuestionById(Number(ctx.match[1]));
   if (!question) return ctx.reply('⚠️ ጥያቄው አልተገኘም።');
   if (!isOwner(ctx) && !await isAdminForRole(ctx, question.category, storage.db)) return;
-  if (question.status !== 'pending') return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
+  if (question.status !== 'pending' && !isOwner(ctx)) return ctx.reply('ℹ️ ይህ ጥያቄ አስቀድሞ ተመልሷል።');
   await storage.updateQuestionStatusById({ questionId: question.id, status: 'answered_tuesday' });
   try {
     await ctx.editMessageReplyMarkup({ inline_keyboard: [] });
@@ -671,6 +857,9 @@ bot.action(/^answered_tuesday_(\d+)$/, async (ctx) => {
 
 // ── Register commands ─────────────────────────────────────────────────────────
 async function registerBotCommands() {
+  // Clear cached default scope first
+  try { await bot.telegram.deleteMyCommands({ scope: { type: 'default' } }); } catch (_) {}
+
   // Default: regular users see only /start and /help
   await bot.telegram.setMyCommands(
     [
@@ -706,6 +895,7 @@ async function registerBotCommands() {
     { command: 'start',        description: 'ቦቱን ጀምር' },
     { command: 'pending',      description: 'ያልተመለሱ ጥያቄዎች' },
     { command: 'stats',        description: 'ስታቲስቲክስ' },
+    { command: 'report',       description: 'ዝርዝር ሪፖርት' },
     { command: 'reps',         description: 'ተወካዮች ዝርዝር' },
     { command: 'admins',       description: 'አስተዳዳሪዎች ዝርዝር' },
     { command: 'addrep',       description: 'አዲስ ተወካይ ጨምር' },
@@ -715,13 +905,20 @@ async function registerBotCommands() {
     { command: 'broadcast',    description: 'ማስታወቂያ ላክ' },
     { command: 'reply',        description: 'ለተወሰነ ጥያቄ መልስ ላክ' },
     { command: 'export',       description: 'ሁሉም ጥያቄዎች ፋይል' },
+    { command: 'reopen',       description: 'ጥያቄ እንደገና ክፈት' },
+    { command: 'block',        description: 'ተጠቃሚ አግድ' },
+    { command: 'unblock',      description: 'ተጠቃሚ እገዳ አነስ' },
+    { command: 'blocklist',    description: 'የታገዱ ተጠቃሚዎች' },
+    { command: 'blocked_messages', description: 'የታገዱ መልዕክቶች' },
     { command: 'cancel',       description: 'መልስ መጻፍ ሰርዝ' },
     { command: 'help',         description: 'ትዕዛዞች ዝርዝር' },
   ];
 
-  // Set owner commands
+  // Set owner commands — by OWNER_CHAT_ID env var and by OWNER_USERNAME lookup in users table
   const ownerIds = new Set();
   if (OWNER_CHAT_ID) ownerIds.add(OWNER_CHAT_ID);
+  const resolvedOwnerChatId = await resolveOwnerChatId();
+  if (resolvedOwnerChatId) ownerIds.add(resolvedOwnerChatId);
   for (const chatId of ownerIds) {
     try {
       await bot.telegram.setMyCommands(ownerCommands, { scope: { type: 'chat', chat_id: chatId } });

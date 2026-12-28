@@ -263,3 +263,78 @@ test('removeAdmin removes correctly (new type=admin)', async () => {
   const admins = await storage.getAdmins();
   assert.ok(!admins.some(a => a.username === 'admin_remove2'));
 });
+
+test('blockUser and isBlockedUser work correctly', async () => {
+  await storage.blockUser({ userId: 7101, username: 'blockeduser', reason: 'spam' });
+  const row = await storage.isBlockedUser(7101);
+  assert.ok(row, 'blocked user should be found');
+  assert.equal(Number(row.user_id), 7101);
+  assert.equal(row.username, 'blockeduser');
+  assert.equal(row.reason, 'spam');
+  assert.equal(await storage.isBlockedUser(7199), null);
+});
+
+test('unblockUser removes from blocklist', async () => {
+  await storage.blockUser({ userId: 7102, username: 'tempblocked', reason: 'test' });
+  assert.ok(await storage.isBlockedUser(7102));
+  const changes = await storage.unblockUser(7102);
+  assert.equal(changes, 1);
+  assert.equal(await storage.isBlockedUser(7102), null);
+});
+
+test('recordBlockedMessage inserts correctly', async () => {
+  await storage.recordBlockedMessage({
+    userId: 7103,
+    username: 'loggedspam',
+    firstName: 'Logged',
+    lastName: 'Spam',
+    messageText: '!!!! መልዕክት',
+    messageType: 'text',
+  });
+  const messages = await storage.getBlockedMessages();
+  const row = messages.find(m => Number(m.user_id) === 7103);
+  assert.ok(row, 'blocked message should be listed');
+  assert.equal(row.message_text, '!!!! መልዕክት');
+  assert.equal(row.first_name, 'Logged');
+  assert.equal(row.message_type, 'text');
+});
+
+test('getBlockedMessageCount returns correct count', async () => {
+  const before = await storage.getBlockedMessageCount();
+  await storage.recordBlockedMessage({
+    userId: 7104, username: 'countspam', firstName: 'Count', lastName: 'Spam',
+    messageText: 'ሌላ መልዕክት', messageType: 'text',
+  });
+  const after = await storage.getBlockedMessageCount();
+  assert.equal(after, before + 1);
+});
+
+test('reopenQuestion sets status back to pending', async () => {
+  const id = await storage.recordQuestion({
+    userChatId: 7301, userId: 7302, username: 'reopentest',
+    firstName: 'Re', lastName: 'Open',
+    questionText: 'የመክፈቻ ሙከራ ጥያቄ ምንድን ነው?', ownerMessageId: null
+  });
+  await storage.updateQuestionStatusById({ questionId: id, status: 'answered_bot' });
+  let row = await storage.getQuestionById(id);
+  assert.equal(row.status, 'answered_bot');
+  assert.ok(row.answered_at);
+  const changes = await storage.reopenQuestion(id);
+  assert.equal(changes, 1);
+  row = await storage.getQuestionById(id);
+  assert.equal(row.status, 'pending');
+  assert.equal(row.answered_at, null);
+});
+
+test('getDetailedStats returns all fields including answered_tuesday', async () => {
+  const stats = await storage.getDetailedStats();
+  assert.ok(typeof stats.total === 'number');
+  assert.ok(typeof stats.pending === 'number');
+  assert.ok(typeof stats.answered_bot === 'number');
+  assert.ok(typeof stats.answered_assembly === 'number');
+  assert.ok(typeof stats.answered_sunday === 'number');
+  assert.ok(typeof stats.answered_tuesday === 'number');
+  assert.ok(Array.isArray(stats.lastAnswered));
+  assert.ok(stats.lastAnswered.length <= 5);
+  assert.ok(stats.lastAnswered.every(q => String(q.status).startsWith('answered')));
+});

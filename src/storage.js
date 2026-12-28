@@ -53,6 +53,28 @@ async function initDb() {
     )
   `);
 
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS blocklist (
+      user_id INTEGER PRIMARY KEY,
+      username TEXT,
+      blocked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      reason TEXT
+    )
+  `);
+
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS blocked_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      username TEXT,
+      first_name TEXT,
+      last_name TEXT,
+      message_text TEXT,
+      message_type TEXT NOT NULL DEFAULT 'text',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
   // Migrations — each wrapped in try/catch so they silently skip on re-run
   try { await client.execute(`ALTER TABLE questions ADD COLUMN category TEXT NOT NULL DEFAULT 'theology'`); } catch (_) {}
   try { await client.execute(`ALTER TABLE users ADD COLUMN current_category TEXT`); } catch (_) {}
@@ -251,6 +273,106 @@ async function findDuplicatePendingQuestion(userId, questionText) {
   return result.rows[0] || null;
 }
 
+// ── Detailed stats ─────────────────────────────────────────────────
+
+async function getDetailedStats() {
+  const total             = (await client.execute(`SELECT COUNT(*) AS c FROM questions`)).rows[0].c;
+  const pending           = (await client.execute(`SELECT COUNT(*) AS c FROM questions WHERE status = 'pending'`)).rows[0].c;
+  const answered_bot      = (await client.execute(`SELECT COUNT(*) AS c FROM questions WHERE status = 'answered_bot'`)).rows[0].c;
+  const answered_assembly = (await client.execute(`SELECT COUNT(*) AS c FROM questions WHERE status = 'answered_assembly'`)).rows[0].c;
+  const answered_sunday   = (await client.execute(`SELECT COUNT(*) AS c FROM questions WHERE status = 'answered_sunday'`)).rows[0].c;
+  const answered_tuesday  = (await client.execute(`SELECT COUNT(*) AS c FROM questions WHERE status = 'answered_tuesday'`)).rows[0].c;
+  const lastAnswered = await client.execute(
+    `SELECT * FROM questions WHERE status LIKE 'answered%' ORDER BY answered_at DESC, id DESC LIMIT 5`
+  );
+  return {
+    total:             Number(total),
+    pending:           Number(pending),
+    answered_bot:      Number(answered_bot),
+    answered_assembly: Number(answered_assembly),
+    answered_sunday:   Number(answered_sunday),
+    answered_tuesday:  Number(answered_tuesday),
+    lastAnswered:      Array.from(lastAnswered.rows),
+  };
+}
+
+async function reopenQuestion(id) {
+  const result = await client.execute({
+    sql: `UPDATE questions SET status = 'pending', answered_at = NULL WHERE id = ?`,
+    args: [id],
+  });
+  return Number(result.rowsAffected);
+}
+
+// ── Blocklist ──────────────────────────────────────────────────────
+
+async function blockUser({ userId, username, reason }) {
+  await client.execute({
+    sql: `
+      INSERT OR REPLACE INTO blocklist (user_id, username, blocked_at, reason)
+      VALUES (?, ?, CURRENT_TIMESTAMP, ?)
+    `,
+    args: [userId, username || null, reason || null],
+  });
+}
+
+async function unblockUser(userId) {
+  const result = await client.execute({
+    sql: `DELETE FROM blocklist WHERE user_id = ?`,
+    args: [userId],
+  });
+  return Number(result.rowsAffected);
+}
+
+async function isBlockedUser(userId) {
+  const result = await client.execute({
+    sql: `SELECT * FROM blocklist WHERE user_id = ? LIMIT 1`,
+    args: [userId],
+  });
+  return result.rows[0] || null;
+}
+
+async function getBlockedUsers() {
+  const result = await client.execute(
+    `SELECT * FROM blocklist ORDER BY blocked_at DESC`
+  );
+  return Array.from(result.rows);
+}
+
+async function recordBlockedMessage({ userId, username, firstName, lastName, messageText, messageType }) {
+  await client.execute({
+    sql: `
+      INSERT INTO blocked_messages
+        (user_id, username, first_name, last_name, message_text, message_type)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `,
+    args: [
+      userId,
+      username   || null,
+      firstName  || null,
+      lastName   || null,
+      messageText || '',
+      messageType || 'text',
+    ],
+  });
+}
+
+async function getBlockedMessages() {
+  const result = await client.execute(
+    `SELECT bm.*, b.reason AS reason
+       FROM blocked_messages bm
+       LEFT JOIN blocklist b ON b.user_id = bm.user_id
+      ORDER BY bm.created_at DESC
+      LIMIT 100`
+  );
+  return Array.from(result.rows);
+}
+
+async function getBlockedMessageCount() {
+  const result = await client.execute(`SELECT COUNT(*) AS c FROM blocked_messages`);
+  return Number(result.rows[0].c);
+}
+
 // ── Admin / Rep management ─────────────────────────────────────────────────
 
 async function addAdmin({ username, addedBy }) {
@@ -378,6 +500,15 @@ module.exports = {
   getPendingQuestionsByCategory,
   getStats,
   getStatsByCategory,
+  getDetailedStats,
+  reopenQuestion,
+  blockUser,
+  unblockUser,
+  isBlockedUser,
+  getBlockedUsers,
+  recordBlockedMessage,
+  getBlockedMessages,
+  getBlockedMessageCount,
   getAllQuestions,
   getUniqueUserChatIds,
   getUserChatIdsByCategory,
