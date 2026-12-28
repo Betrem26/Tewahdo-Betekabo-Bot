@@ -387,7 +387,7 @@ bot.command('reply', async (ctx) => {
   }
   if (question.status !== 'pending' && !isOwner(ctx)) return ctx.reply(`ℹ️ ጥያቄ #${questionId} አስቀድሞ ተመልሷል።`);
   ownerReplyState.set(ctx.chat.id, { questionId });
-  return ctx.reply('✍️ ለጥያቄ #' + questionId + ' መልስዎን ይጻፉ። ለመሰረዝ /cancel ይጠቀሙ።');
+  return ctx.reply(`✍️ ለ #${questionId} መልስዎን ይጻፉ። ❌ ለመሰረዝ /cancel ይጻፉ።`);
 });
 
 // ── /export ───────────────────────────────────────────────────────────────────
@@ -578,6 +578,12 @@ bot.on('text', async (ctx) => {
   }
 
   if (!text || text.startsWith('/')) return;
+
+  // Populate in-memory userCategory from DB if missing (survives process restarts)
+  if (!userCategory.has(ctx.chat.id)) {
+    const dbCat = await storage.getUserCategory(ctx.chat.id);
+    if (dbCat) userCategory.set(ctx.chat.id, dbCat);
+  }
 
   // Handle addAdminState
   if (isOwner(ctx) && addAdminState.has(ctx.chat.id)) {
