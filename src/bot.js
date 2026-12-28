@@ -88,7 +88,8 @@ const MSG_OWNER_WELCOME =
 // ── Utility ──────────────────────────────────────────────────────────────────
 function timeAgo(dateStr) {
   if (!dateStr) return 'ያልታወቀ';
-  let parsed = Date.parse(String(dateStr).replace(' ', 'T') + 'Z');
+  // SQLite stores timestamps as UTC without 'Z'; parse as UTC directly
+  let parsed = Date.parse(String(dateStr).replace(' ', 'T'));
   if (isNaN(parsed)) parsed = Date.parse(dateStr);
   if (isNaN(parsed)) return 'ያልታወቀ';
   const diff   = Math.max(0, Date.now() - parsed);
@@ -267,7 +268,9 @@ bot.command('block', async (ctx) => {
   const userId = Number(parts[0]);
   if (!parts[0] || isNaN(userId)) return ctx.reply('⚠️ አጠቃቀም: /block <user_id> [ምክንያት]');
   const reason = parts.slice(1).join(' ') || null;
-  await storage.blockUser({ userId, username: null, reason });
+  const userRow = await storage.getUserById(userId).catch(() => null);
+  const username = userRow ? userRow.username : null;
+  await storage.blockUser({ userId, username, reason });
   return ctx.reply(`🚫 ተጠቃሚ ${userId} ታግዷል።`);
 });
 
@@ -627,7 +630,8 @@ bot.on('text', async (ctx) => {
           spamOwnerChatId,
           '⚠️ Spam ተጠርጣሪ መልዕክት\n\n' +
           `ከ: ID ${ctx.from.id}\n` +
-          `Username: @${ctx.from.username || 'የለም'}\n\n` +
+          `Username: @${ctx.from.username || 'የለም'}\n` +
+          `ስም: ${[ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') || 'ያልታወቀ'}\n\n` +
           `/block ${ctx.from.id} ለማገድ ይጠቀሙ`
         );
       } catch (e) {

@@ -478,6 +478,11 @@ async function updateAdminChatId(username, chatId) {
   });
 }
 
+async function getUserById(userId) {
+  const result = await client.execute({ sql: 'SELECT * FROM users WHERE user_id = ? LIMIT 1', args: [userId] });
+  return result.rows[0] || null;
+}
+
 async function closeDb() {
   client.close();
 }
@@ -489,6 +494,7 @@ module.exports = {
   initDb,
   closeDb,
   upsertUser,
+  getUserById,
   recordQuestion,
   updateOwnerMessageId,
   updateOwnerMessageIds,
